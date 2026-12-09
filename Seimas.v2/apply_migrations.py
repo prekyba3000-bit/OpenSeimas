@@ -15,10 +15,19 @@ What it does:
 
 Re-running is safe: already-applied files are skipped. Adding a new
 migration file is the normal way to evolve the schema.
+
+Against any database that is not on this machine, every file it would read
+must be committed, unmodified, and contained in a commit that exists on
+origin, i.e. pushed through the pre-push gate (evaluation OPS-01: an
+uncommitted migration once reached production from a working tree). Local
+databases (tests, the pre-push scratch DB) are not checked.
 """
 import glob
 import os
+import subprocess
 import sys
+from urllib.parse import urlparse
+
 import psycopg2
 
 DB_DSN = os.getenv("DB_DSN")
@@ -29,6 +38,41 @@ if not DB_DSN:
 REPO_ROOT = os.path.dirname(os.path.abspath(__file__))
 SCHEMA_FILE = os.path.join(REPO_ROOT, "schema.sql")
 MIGRATIONS_DIR = os.path.join(REPO_ROOT, "migrations")
+
+
+LOCAL_HOSTS = {"", "localhost", "127.0.0.1", "::1"}
+
+
+def is_local_dsn(dsn: str) -> bool:
+    """True for a database on this machine (URL or key=value DSN)."""
+    if "://" in dsn:
+        host = urlparse(dsn).hostname or ""
+    else:
+        parts = dict(p.split("=", 1) for p in dsn.split() if "=" in p)
+        host = parts.get("host", "")
+    return host in LOCAL_HOSTS or host.startswith("/")
+
+
+def _git(repo: str, *args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True)
+
+
+def unreleased(paths: list[str], repo: str = REPO_ROOT) -> list[str]:
+    """The paths that are not committed, differ from HEAD, or whose HEAD is
+    not on origin. Empty means every file is the pushed revision."""
+    names = [os.path.relpath(p, repo) for p in paths]
+    tracked = _git(repo, "ls-files", "--", *names)
+    if tracked.returncode != 0:
+        return [f"{n} (not in a git checkout)" for n in names]
+    tracked_set = set(tracked.stdout.split())
+    bad = [f"{n} (not committed)" for n in names if n not in tracked_set]
+    changed = _git(repo, "diff", "--name-only", "--relative", "HEAD", "--", *names).stdout.split()
+    bad += [f"{n} (modified since commit)" for n in changed]
+    on_origin = _git(repo, "for-each-ref", "--contains", "HEAD", "refs/remotes/origin")
+    if not on_origin.stdout.strip():
+        bad += [f"{n} (commit not pushed)" for n in names
+                if n in tracked_set and n not in changed]
+    return bad
 
 
 def ensure_tracking_table(cur):
@@ -74,6 +118,18 @@ def apply_file(conn, path: str, label: str):
 
 
 def main():
+    files = sorted(glob.glob(os.path.join(MIGRATIONS_DIR, "*.sql")))
+    if not is_local_dsn(DB_DSN):
+        bad = unreleased([SCHEMA_FILE, *files])
+        if bad:
+            print("ERROR: refusing to migrate a remote database from unreleased files:",
+                  file=sys.stderr)
+            for b in bad:
+                print(f"   {b}", file=sys.stderr)
+            print("Commit and push first; production runs only pushed code (OPS-01).",
+                  file=sys.stderr)
+            sys.exit(3)
+
     print(f"connecting to {DB_DSN.split('@')[-1]} ...")
     conn = psycopg2.connect(DB_DSN)
     # we want explicit transaction control via `with conn`
@@ -95,7 +151,6 @@ def main():
     else:
         print("politicians table present → skipping schema.sql bootstrap")
 
-    files = sorted(glob.glob(os.path.join(MIGRATIONS_DIR, "*.sql")))
     if not files:
         print(f"WARNING: no migration files in {MIGRATIONS_DIR}", file=sys.stderr)
 

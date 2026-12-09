@@ -16,6 +16,7 @@ set -euo pipefail
 HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 . "$HERE/lib/due.sh"
 . "$HERE/lib/notify.sh"
+. "$HERE/lib/runner.sh"
 
 JOB=sync
 INTERVAL=86400
@@ -25,12 +26,14 @@ if [ "${1:-}" = "--if-due" ] && ! is_due "$JOB" "$INTERVAL"; then
   exit 0
 fi
 trap 'ops_trap_fail '"$JOB" ERR
+# From here on this is the pushed origin/main copy in the runner checkout, not
+# the working tree (OPS-01). Waits up to 10 min for a publish to finish.
+runner_exec "$JOB" 600 "$@"
 
 ENV_FILE="$HOME/.config/openseimas/prod.env"
 [ -f "$ENV_FILE" ] || { ops_fail "$JOB" "missing $ENV_FILE"; exit 1; }
 set -a; . "$ENV_FILE"; set +a
-REPO="$HOME/Documents/OpenSeimas"
-cd "$REPO/Seimas.v2"
+cd "$OPS_RUNNER_DIR/Seimas.v2"
 
 echo "[$(date -Is)] daily sync start"
 .venv/bin/python apply_migrations.py

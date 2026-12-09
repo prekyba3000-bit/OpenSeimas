@@ -41,6 +41,27 @@ timer, from the boot sweep, or by hand, without double-running — and a job tha
 
 Run something regardless: `OPS_FORCE=1 ./db_backup.sh` or just omit `--if-due`.
 
+## Production runs pushed code only (OPS-01)
+
+`daily_sync.sh` and `refresh_stats.sh` write to production. Their first act is
+`runner_exec` (`lib/runner.sh`): take a lock, bring
+`~/.local/share/openseimas/runner` to `origin/main` (fetch, refuse if it has
+local changes, check out detached), make sure its own virtualenv
+(`~/.local/share/openseimas/runner-venv`, built from the pinned requirements,
+rebuilt when they change) is linked in, then re-execute the job **from that
+checkout**. Nothing in `~/Documents/OpenSeimas` beyond the hand-over itself
+runs against production, so an edit, a branch switch or an uncommitted
+migration here waits until it is pushed through the pre-push gate and merged.
+
+- Never edit files in the runner checkout; a job refuses to run over them.
+- One lock for both jobs: the sync waits up to 10 min for a publish; a publish
+  slot that finds the sync running is skipped (the next one is 30 min later).
+- `apply_migrations.py` adds a second fence wherever it runs: against a
+  database not on this machine it refuses unless every migration file is
+  committed, unmodified, and in a commit that exists on origin. To apply a
+  migration ahead of a merge, push the branch first, then run it from that
+  checkout.
+
 ## Files
 
 | | |
@@ -57,6 +78,7 @@ Run something regardless: `OPS_FORCE=1 ./db_backup.sh` or just omit `--if-due`.
 | `test_catchup.sh` | 8 assertions proving one-run-per-missed-job |
 | `rotate_check.sh` | after a credential rotation: proves the new DB password and admin token work and (optionally) the old ones do not; prints no secret — see `docs/ops/credential-rotation.md` |
 | `lib/due.sh`, `lib/notify.sh` | shared due-tracking and notification |
+| `lib/runner.sh` | hand a production job over to the pushed-code checkout (above) |
 
 ## Off-machine backup
 
