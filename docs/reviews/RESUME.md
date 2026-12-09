@@ -1,3 +1,26 @@
+# RESUME — 2026-12-09 (OPS-01)
+
+The daily sync and the publish now re-execute from a separate checkout at
+`~/.local/share/openseimas/runner`, detached at origin/main, with its own pinned
+venv; they refuse if that checkout has local changes. `apply_migrations.py`
+refuses a remote DB unless every file is committed, unmodified and pushed.
+Backend **598**, dashboard **539**. On production: publish ran from the runner
+at `26421cc`; an untracked migration was refused against prod without
+connecting. Detail: `2026-12-09-eval-ops01.md`.
+
+**Blocked upstream:** lrs.lt answers automated clients with a Cloudflare
+challenge (403, `cf-mitigated: challenge`) since 2026-12-09 morning. Every sync
+fails at ingest_seimas; the gate holds members and attendance, so the
+2026-12-08 views stay served. Not bypassed. The human decides: wait, ask LRS for
+access (STOP §4.2), or find an official open-data channel.
+
+### Next concrete step
+Watch the first full daily sync through the runner, once lrs.lt lets it
+through. Then TST-13, TST-04, TST-01/02. Side-findings branch
+`fix/hero-engine-side-findings` (`c64f91c`) awaits review and deploy.
+
+---
+
 # RESUME — 2026-12-09 (PERF-07 side findings)
 
 Merged into `fix/eval-stage1` from `fix/hero-engine-side-findings` (`c64f91c`),
