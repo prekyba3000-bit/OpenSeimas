@@ -195,8 +195,10 @@ def test_unreleased_names_every_file_not_pushed(migrations, tmp_path):
     git(repo, "add", "-A")
     git(repo, *commit)
     b.write_text("SELECT 2;")
+    head = git(repo, "rev-parse", "--short", "HEAD")
     assert migrations.unreleased([str(a), str(b)], str(repo)) == [
-        "migrations/002_b.sql (not committed)", "migrations/001_a.sql (commit not pushed)"]
+        "migrations/002_b.sql (not committed)",
+        f"HEAD {head} (commit not pushed; no origin branch contains it)"]
     git(repo, "push", "-q", "origin", "main")
     git(repo, "fetch", "-q", "origin")
     assert migrations.unreleased([str(a)], str(repo)) == []

@@ -70,8 +70,8 @@ def unreleased(paths: list[str], repo: str = REPO_ROOT) -> list[str]:
     bad += [f"{n} (modified since commit)" for n in changed]
     on_origin = _git(repo, "for-each-ref", "--contains", "HEAD", "refs/remotes/origin")
     if not on_origin.stdout.strip():
-        bad += [f"{n} (commit not pushed)" for n in names
-                if n in tracked_set and n not in changed]
+        head = _git(repo, "rev-parse", "--short", "HEAD").stdout.strip()
+        bad.append(f"HEAD {head} (commit not pushed; no origin branch contains it)")
     return bad
 
 
