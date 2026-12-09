@@ -1,3 +1,20 @@
+# RESUME — 2026-12-09 (PERF-07 side findings)
+
+Branch `fix/hero-engine-side-findings` (from `main`), **not deployed**. Malformed
+ids on 13 routes now return 404 with problem-details instead of 500. The profile's
+forensic read no longer coalesces sigma or the chrono z-score to 0 (latent: both
+tables are empty, every member reads `unavailable`). The unserved RPG layer
+(xp, level, „True Neutral", artifacts) is deleted. Each profile reads one row of
+cohort maxima instead of every member's row; the values are identical. Backend
+**626 passed**, dashboard unchanged (534). Backend-only deploy, no wire coupling.
+Detail: `2026-12-09-perf07-side-findings.md`.
+
+### Next concrete step
+Merge after PERF-07 (this entry and PERF-07's both sit at the top of this file:
+a trivial conflict). After deploy, `curl /api/mps/not-a-uuid` should return 404.
+
+---
+
 # RESUME — 2026-11-26 (ARC-01 part 3)
 
 Scoped holds: migration 060 adds `dq_checks.protects` and `dq_source_units`; a

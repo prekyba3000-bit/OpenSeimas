@@ -15,6 +15,7 @@ import sys
 import time
 import threading
 import logging
+import uuid
 from typing import Optional
 from collections import defaultdict
 
@@ -126,6 +127,31 @@ def _table_exists(cur, table_name: str) -> bool:
     """Safe table existence check for optional pipeline tables."""
     cur.execute("SELECT to_regclass(%s) AS reg", (f"public.{table_name}",))
     return cur.fetchone()["reg"] is not None
+
+
+def require_uuid(value: str, detail: str = "MP not found") -> str:
+    """A path id that cannot be a uuid names nothing: 404, before any query.
+
+    Passed straight into `%s::uuid`, a malformed id made Postgres refuse the
+    cast and the route answer 500 — which the dashboard retries and toasts as
+    a failure, instead of rendering „not found".
+    """
+    try:
+        return str(uuid.UUID(value))
+    except ValueError:
+        raise HTTPException(status_code=404, detail=detail)
+
+
+def require_int(value: str, detail: str) -> int:
+    """The integer counterpart, for `/api/votes/{vote_id}`. Out of the
+    `integer` column's range is as malformed as not a number."""
+    try:
+        n = int(value)
+    except ValueError:
+        raise HTTPException(status_code=404, detail=detail)
+    if not -2**31 <= n < 2**31:
+        raise HTTPException(status_code=404, detail=detail)
+    return n
 
 
 def _record_admin_write(cur, route: str, credential_id: str, entity_type: str, entity_id=None) -> None:

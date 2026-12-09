@@ -1,4 +1,3 @@
-import math
 from datetime import date
 from typing import Any, Dict, Iterable, List, Optional, Tuple
 
@@ -50,57 +49,6 @@ def _years_since(first_vote_date: date | None) -> float:
         return 0.0
     days = (date.today() - normalized_date).days
     return max(0.0, days / 365.25)
-
-
-def _award_artifacts(metrics: Dict[str, float], integrity_score: float, level: int) -> List[Dict[str, str]]:
-    artifacts: List[Dict[str, str]] = []
-
-    if metrics["bills_passed"] > 10:
-        artifacts.append({"name": "Gavel of Command", "rarity": "Epic"})
-    if integrity_score < 30:
-        artifacts.append({"name": "Chains of Scandal", "rarity": "Cursed"})
-    # Suppressed attendance is None (too few eligible sitting days) — a member
-    # with no publishable figure earns no attendance-based artifact.
-    if (metrics["attendance_percentage"] or 0) >= 95:
-        artifacts.append({"name": "Sentinel Sigil", "rarity": "Rare"})
-    # None means we could not compute agreement at all, which is not the same
-    # as disagreeing; a member with no faction earns no dissent artifact.
-    if (metrics["party_loyalty"] is not None
-            and metrics["party_loyalty"] < 70 and level >= 2):
-        artifacts.append({"name": "Cloak of Dissent", "rarity": "Rare"})
-
-    return artifacts
-
-
-def _derive_alignment(party_loyalty: Optional[float], attendance_percentage: float) -> str:
-    if party_loyalty is None:
-        method_axis = "Neutral"
-    elif party_loyalty > 60:
-        method_axis = "Lawful"
-    elif party_loyalty < 30:
-        method_axis = "Chaotic"
-    else:
-        method_axis = "Neutral"
-
-    if attendance_percentage > 90:
-        motive_axis = "Good"
-    elif attendance_percentage < 70:
-        motive_axis = "Evil"
-    else:
-        motive_axis = "Neutral"
-
-    if method_axis == "Neutral" and motive_axis == "Neutral":
-        return "True Neutral"
-    return f"{method_axis} {motive_axis}"
-
-
-def _xp_progress(xp: int, level: int) -> Tuple[int, int]:
-    if xp < 100:
-        return (0, 100)
-
-    current_level_xp = int(math.floor(100 * math.exp(level)))
-    next_level_xp = int(math.ceil(100 * math.exp(level + 1)))
-    return (current_level_xp, next_level_xp)
 
 
 def _fetch_table_columns(db_cursor, table_name: str) -> List[str]:
@@ -312,7 +260,7 @@ def _build_forensic_breakdown(
             order_sql = f"ORDER BY {ts_column} DESC" if ts_column else ""
             db_cursor.execute(
                 f"""
-                SELECT COALESCE({zscore_column}, 0) AS worst_zscore
+                SELECT {zscore_column} AS worst_zscore
                 FROM amendment_profiles
                 WHERE {id_column} = %s::uuid
                 {order_sql}
@@ -321,8 +269,12 @@ def _build_forensic_breakdown(
                 (mp_id,),
             )
             row = db_cursor.fetchone()
-            zscore = float(row["worst_zscore"] or 0) if row else 0.0
-            if zscore < -3.0:
+            # No row, or a row with no z-score, is a check that never ran: it
+            # stays "unavailable". It used to read 0.0 and status "clean".
+            zscore = _opt_float(row["worst_zscore"]) if row else None
+            if zscore is None:
+                pass
+            elif zscore < -3.0:
                 chrono = {
                     "status": "critical",
                     "worst_zscore": zscore,
@@ -371,7 +323,10 @@ def _build_forensic_breakdown(
         # the previously-Unknown 46): p90≈2884, p75≈2560. Top decile flagged,
         # next quartile warning, rest clean.
         use_count = geometry_table == "mp_vote_geometry" and count_column is not None
-        select_columns = f"COALESCE({sigma_column}, 0) AS max_deviation_sigma"
+        # The sigma is not coalesced (§1.4): a NULL is unknown and travels as
+        # null. The count is NOT NULL DEFAULT 0 in the table, so its COALESCE
+        # cannot invent a figure.
+        select_columns = f"{sigma_column} AS max_deviation_sigma"
         if use_count:
             select_columns += f", COALESCE({count_column}, 0) AS anomalous_vote_count"
         if id_column and sigma_column:
@@ -392,7 +347,7 @@ def _build_forensic_breakdown(
                 # than reporting a misleading "clean" with no underlying data.
                 pass
             elif use_count:
-                sigma = float(row["max_deviation_sigma"] or 0)
+                sigma = _opt_float(row["max_deviation_sigma"])
                 count = int(row["anomalous_vote_count"] or 0)
                 if count >= 2884:
                     vote_geometry = {
@@ -423,8 +378,11 @@ def _build_forensic_breakdown(
                         "explanation": "Few defections from party majority on anomalous votes.",
                     }
             else:
-                sigma = float(row["max_deviation_sigma"] or 0)
-                if sigma > 3.0:
+                sigma = _opt_float(row["max_deviation_sigma"])
+                if sigma is None:
+                    # Sigma alone decides here; without it nothing was measured.
+                    pass
+                elif sigma > 3.0:
                     vote_geometry = {
                         "status": "flagged",
                         "max_deviation_sigma": sigma,
@@ -1055,8 +1013,18 @@ def _fetch_metric_maxima(db_cursor) -> Dict[str, float]:
     # the only path where the cohort can differ.
     db_cursor.execute("SELECT to_regclass('public.mp_leaderboard_metrics') AS t")
     if db_cursor.fetchone()["t"]:
-        db_cursor.execute("SELECT * FROM mp_leaderboard_metrics WHERE is_active = TRUE")
-        maxima = _maxima_from_rows(db_cursor.fetchall())
+        # Each profile used to fetch every column of every active member's row
+        # to keep seven numbers. Postgres reduces them to one row instead, and
+        # that row still goes through `_maxima_from_rows`, so list and profile
+        # keep one column list and one cohort. The results are equal: the
+        # counts are never negative, so a NULL cannot set a maximum either way,
+        # and the earliest first vote is the longest service.
+        aggregates = ", ".join(f"MAX({col}) AS {col}" for _, col in _MAXIMA_KEYS)
+        db_cursor.execute(
+            f"SELECT {aggregates}, MIN(first_vote_date) AS first_vote_date "
+            "FROM mp_leaderboard_metrics WHERE is_active = TRUE"
+        )
+        maxima = _maxima_from_rows([db_cursor.fetchone()])
         maxima.update(_amendment_profile_maximum(db_cursor))
         return maxima
     db_cursor.execute(
@@ -1255,25 +1223,6 @@ def calculate_hero_profile(mp_id: str, db_cursor) -> Dict[str, Any]:
     # STA was score_consistency(attendance, amendments), a second aggregation
     # that no surface ever rendered.
 
-    xp = int(
-        round(
-            (total_votes_cast * 1)
-            + (bills_proposed * 10)
-            + (bills_passed * 50)
-            - (high_risk_alerts * 100)
-        )
-    )
-
-    if xp < 100:
-        level = 0
-    else:
-        level = max(0, int(math.floor(math.log(xp / 100))))
-
-    alignment = _derive_alignment(
-        party_loyalty=party_loyalty, attendance_percentage=attendance_percentage
-    )
-    current_level_xp, next_level_xp = _xp_progress(xp=xp, level=level)
-
     metrics = {
         "bills_authored_count": bills_authored,
         # The feed reports three numbers; bills_authored_count is `kiekis_viso`,
@@ -1404,7 +1353,9 @@ def _build_geometry_from_row(row: Dict[str, Any]) -> Dict[str, Any]:
             "penalty": 0,
             "explanation": "Vote geometry table is unavailable.",
         }
-    sigma = float(row.get("geometry_max_deviation_sigma") or 0)
+    # The view still coalesces this column (migration 015); not zeroing it
+    # again here keeps the list honest the day the view stops.
+    sigma = _opt_float(row.get("geometry_max_deviation_sigma"))
     count = int(row.get("geometry_anomalous_vote_count") or 0)
     if count >= 2884:
         return {
@@ -1611,17 +1562,6 @@ def calculate_all_hero_profiles_fast(
             "experience": "direct",
             "visibility": "direct" if max_speeches_given > 0 else "proxy",
         }
-
-        xp = int(round(total_votes_cast + (bills_proposed * 10) + (bills_passed * 50) - (high_risk_alerts * 100)))
-        if xp < 100:
-            level = 0
-        else:
-            level = max(0, int(math.floor(math.log(xp / 100))))
-
-        alignment = _derive_alignment(
-            party_loyalty=party_loyalty, attendance_percentage=attendance_percentage
-        )
-        current_level_xp, next_level_xp = _xp_progress(xp=xp, level=level)
 
         metrics = {
             "bills_authored_count": bills_authored,

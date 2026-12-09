@@ -337,3 +337,25 @@ def test_no_captured_profile_fixture_carries_a_score():
         payload = json.loads(path.read_text())["payload"]
         scoring = [p for p, k, _ in _walk(payload) if k in SCORING_KEYS]
         assert scoring == [], f"{path.name}: {scoring}"
+
+
+def test_the_engine_no_longer_computes_the_rpg_layer():
+    """Removed from the payload in September, still computed on every request
+    until 2026-12-09: `xp`, `level`, a D&D alignment („True Neutral") and the
+    XP-bar bounds, in both the profile and the list path, assigned to locals
+    nothing read. Dead code that computes a verdict about a named person is
+    one dictionary key away from shipping it again — the share card proved
+    that once.
+    """
+    import re
+
+    from backend import hero_engine
+
+    for name in ("_xp_progress", "_derive_alignment", "_award_artifacts"):
+        assert not hasattr(hero_engine, name), f"hero_engine.{name} is back"
+
+    source = (BACKEND / "hero_engine.py").read_text()
+    code = re.sub(r"#.*$", "", source, flags=re.M)
+    for pattern in (r"\bxp\s*=", r"\blevel\s*=", r"\balignment\s*=",
+                    r"Neutral", r"Lawful", r"Chaotic", r"Gavel of Command"):
+        assert not re.search(pattern, code), f"hero_engine still computes {pattern!r}"
