@@ -56,7 +56,9 @@ def ops(tmp_path):
     (seed / "Seimas.v2/migrations/001_base.sql").write_text("SELECT 1;\n")
     for req in ("requirements.txt", "requirements-pipeline.txt"):
         (seed / "Seimas.v2" / req).write_text("# none\n")
-    (seed / ".gitignore").write_text("**/.venv\n")
+    # The real repo ignores `**/.venv/`, which does not match the symlink the
+    # runner creates. Mirror that, so the test sees what production sees.
+    (seed / ".gitignore").write_text("**/.venv/\n")
     git(tmp_path, "init", "-q", "-b", "main", str(seed))
     git(seed, "add", "-A")
     git(seed, "-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "v1")
@@ -104,6 +106,14 @@ def test_job_runs_the_pushed_revision_not_the_working_tree(ops):
     assert "ARGS=--if-due" in r.stdout
     assert "VENV_OK" in r.stdout
     assert not (ops["runner"] / "Seimas.v2/migrations/999_wip.sql").exists()
+    assert git(ops["runner"], "status", "--porcelain") == ""
+
+
+def test_the_venv_link_does_not_dirty_the_runner(ops):
+    """Regression: the second run refused over its own `.venv` symlink."""
+    for _ in range(2):
+        r = ops["run"]()
+        assert r.returncode == 0 and "VERSION=v1" in r.stdout, r.stdout + r.stderr
     assert git(ops["runner"], "status", "--porcelain") == ""
 
 

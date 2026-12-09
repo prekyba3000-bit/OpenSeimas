@@ -32,6 +32,9 @@ runner_sync() {
     git clone -q "$OPS_RUNNER_REMOTE" "$OPS_RUNNER_DIR" \
       || { ops_fail "$job" "runner: clone of $OPS_RUNNER_REMOTE failed"; return 1; }
   fi
+  # Before the dirty check: the venv link (runner_venv) is ours, not a change.
+  grep -qxF '/Seimas.v2/.venv' "$OPS_RUNNER_DIR/.git/info/exclude" 2>/dev/null \
+    || echo '/Seimas.v2/.venv' >> "$OPS_RUNNER_DIR/.git/info/exclude"
   git -C "$OPS_RUNNER_DIR" fetch -q origin "+refs/heads/$OPS_RUNNER_REF:refs/remotes/origin/$OPS_RUNNER_REF" \
     || { ops_fail "$job" "runner: fetch failed"; return 1; }
   dirty="$(git -C "$OPS_RUNNER_DIR" status --porcelain)"
@@ -48,8 +51,10 @@ runner_sync() {
 
 # runner_venv <job> — the runner's own virtualenv, built from the pinned
 # requirements of the checked-out revision and rebuilt when they change.
-# It lives outside the checkout and is linked in as Seimas.v2/.venv (ignored
-# by git), so the job scripts' `.venv/bin/python` resolves to it.
+# It lives outside the checkout and is linked in as Seimas.v2/.venv, so the
+# job scripts' `.venv/bin/python` resolves to it. runner_sync excludes the link
+# in the runner's own .git/info/exclude: the repo's `**/.venv/` matches
+# directories only, and an unexcluded link would make the next run refuse.
 runner_venv() {
   local job="$1" app="$OPS_RUNNER_DIR/Seimas.v2" sum
   sum="$(cat "$app/requirements.txt" "$app/requirements-pipeline.txt" | sha256sum | cut -d' ' -f1)"
