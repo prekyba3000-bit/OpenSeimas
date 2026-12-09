@@ -11,10 +11,11 @@ published rows verbatim. Dashboard: no member figure defaults to 0 (guard +
 MpCard dash). Backend **666**, dashboard **543**. Detail:
 `2026-12-09-eval-tst04.md`.
 
+**On production** (`4a4b628`): all 150 members agree on every path; 061/062
+applied through the runner; corrections entry rendered on both hosts.
+
 ### Next concrete step
-Verify on production: `/api/mps/{id}` vote_count equals the list; 061/062
-applied by the next sync attempt (through the runner); corrections page shows
-the entry. Then TST-01/02. Follow-up: `/api/mps` `COALESCE(total_votes_cast, 0)`
+TST-01/02. Follow-up: `/api/mps` `COALESCE(total_votes_cast, 0)`
 (coupled wire change). lrs.lt challenge still blocks ingest.
 
 ---
