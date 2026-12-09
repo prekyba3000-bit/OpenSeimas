@@ -1,3 +1,18 @@
+# RESUME — 2026-12-09 (TST-13)
+
+The dashboard suite now runs on a fresh clone: VITE_API_URL for tests lives in
+`vite.config.js` `test.env` (`http://api.test.invalid`) instead of the gitignored
+`.env.test`; `src/config.test.ts` pins it. Fresh clone 29/65 files failing →
+66/66, 540 tests. Detail: `2026-12-09-eval-tst13.md`. Also on main: OPS-01 git
+calls ignore inherited GIT_DIR (`ed3b04d`).
+
+### Next concrete step
+TST-04 (served-value list/profile agreement test through the API), then
+TST-01/02. lrs.lt Cloudflare challenge still blocks the daily sync (human
+decision, see OPS-01 entry).
+
+---
+
 # RESUME — 2026-12-09 (PERF-07 side findings released)
 
 The side findings (`1b86bfa`, merge of `c64f91c`) are **on production**: they

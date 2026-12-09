@@ -57,6 +57,13 @@ export default defineConfig({
     restoreMocks: true,
     mockReset: true,
     setupFiles: './src/tests/setup.js',
+    // src/config.ts throws without VITE_API_URL, and the only file that set it
+    // for tests, .env.test, is gitignored (`.env.*`): on a fresh clone 29 of 65
+    // test files failed to import (evaluation TST-13). The value lives here, in
+    // a tracked file. `.invalid` is reserved and never resolves, so a test that
+    // forgets to mock fetch fails instead of reaching a server.
+    // src/config.test.ts pins it, so a local .env.test cannot mask its removal.
+    env: { VITE_API_URL: 'http://api.test.invalid' },
     include: ['src/**/*.{test,spec}.{ts,tsx}'],
     exclude: [...configDefaults.exclude, 'tests/**'],
     server: {
