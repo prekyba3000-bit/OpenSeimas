@@ -203,11 +203,28 @@ def _require_summary_approval_auth(authorization: Optional[str]) -> AdminIdentit
 
 # Connection pool (lazy init)
 _pool = None
+_pool_lock = threading.Lock()
+
+# Each worker serves up to 40 requests at once (anyio's thread limit) but holds
+# at most POOL_MAX connections, and psycopg2's pool raises rather than waits
+# when it is empty. A news burst — twenty readers opening one member's page —
+# therefore turned into 500s, which the client retried, multiplying the load
+# (evaluation PERF-07). A request now queues for a connection and gets a 503
+# with Retry-After only if none frees up within POOL_WAIT_S.
+POOL_MAX = 10
+POOL_WAIT_S = 5.0
+_pool_slots = threading.BoundedSemaphore(POOL_MAX)
 
 
 def get_pool():
     global _pool
-    if _pool is None and DB_DSN:
+    if _pool is not None or not DB_DSN:
+        return _pool
+    # A burst that wakes a sleeping instance arrives all at once; without the
+    # lock each first request could open its own pool and leak the others.
+    with _pool_lock:
+        if _pool is not None:
+            return _pool
         try:
             # TCP keepalives so Neon does not silently drop an idle connection.
             # Neon closes idle sessions; the pool then hands out a socket whose
@@ -217,7 +234,7 @@ def get_pool():
             # case, not an edge one. Probing every 30s keeps the session alive
             # and costs nothing measurable.
             _pool = ThreadedConnectionPool(
-                2, 10, DB_DSN,
+                2, POOL_MAX, DB_DSN,
                 keepalives=1,
                 keepalives_idle=30,
                 keepalives_interval=10,
@@ -235,6 +252,12 @@ def get_db_conn():
     if not pool:
         yield None
         return
+    if not _pool_slots.acquire(timeout=POOL_WAIT_S):
+        raise HTTPException(
+            status_code=503,
+            detail="Server busy, try again shortly",
+            headers={"Retry-After": "2"},
+        )
     conn = None
     discard = False
     try:
@@ -256,6 +279,7 @@ def get_db_conn():
         if conn:
             # close=True evicts rather than returns.
             pool.putconn(conn, close=discard)
+        _pool_slots.release()
 
 
 def _audit_admin_action(route: str, identity: AdminIdentity, entity_type: str, entity_id=None) -> None:

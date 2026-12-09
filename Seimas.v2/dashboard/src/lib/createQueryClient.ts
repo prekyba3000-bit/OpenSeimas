@@ -1,20 +1,4 @@
 import { QueryClient } from "@tanstack/react-query";
-import { ApiError } from "../services/api";
-
-/**
- * React Query retries are layered on top of api.request()'s own retries.
- * Skip extra RQ rounds for client errors and rate limits so the UI surfaces messages quickly.
- */
-export function shouldRetryQuery(failureCount: number, error: unknown): boolean {
-  if (failureCount >= 2) return false;
-  if (error instanceof ApiError) {
-    const s = error.status;
-    if (s === 401 || s === 403 || s === 404 || s === 422) return false;
-    if (s === 429) return false;
-    if (s >= 400 && s < 500) return false;
-  }
-  return true;
-}
 
 export function createQueryClient(): QueryClient {
   return new QueryClient({
@@ -22,7 +6,13 @@ export function createQueryClient(): QueryClient {
       queries: {
         staleTime: 5 * 60 * 1000,
         gcTime: 30 * 60 * 1000,
-        retry: shouldRetryQuery,
+        // One retry layer, and it is api.request()'s: it knows which statuses
+        // are worth retrying, honours Retry-After, and while the backend is cold
+        // deliberately makes one long attempt. React Query used to retry the
+        // whole request twice more on top, so one failing query became up to
+        // nine HTTP requests and a burst fed on itself (evaluation PERF-08).
+        // After a failure the reader's own retry button refetches.
+        retry: false,
         // networkMode stays the default "online": offline, a query pauses
         // (fetchStatus "paused") instead of erroring. The views read that paused
         // state as the offline signal and show the connection screen — see

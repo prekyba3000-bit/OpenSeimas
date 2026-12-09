@@ -10,7 +10,7 @@ from fastapi.exceptions import RequestValidationError
 import os
 from typing import Dict, Optional, Any
 
-from backend import core
+from backend import core, response_cache
 from backend.core import (  # noqa: F401 — re-exported for backward compatibility
     ALLOWED_ORIGINS,
     DB_DSN,
@@ -43,6 +43,10 @@ from backend.routes_data_health import router as data_health_router
 # backend.publish, after the data-quality gate.
 app = FastAPI(title="Skaidrus Seimas API")
 
+# Inside CORS (registered before it, so CORS wraps it): a cached response must
+# never carry the CORS headers computed for another origin.
+app.middleware("http")(response_cache.public_response_cache)
+
 # Exact origins, and no credentials.
 #
 # `allow_origin_regex=r"https://dashboard.*\.vercel\.app"` matched any Vercel
@@ -68,6 +72,27 @@ app.add_middleware(
     allow_headers=["*"],
     allow_credentials=False,
 )
+
+
+# Public figures change once a day, at the gated publish. Let a browser reuse a
+# response for a minute and serve it stale while it refetches, so a reader who
+# reloads or opens a second tab does not cost another computation (evaluation
+# PERF-07). Only successful public GETs: admin and internal routes, errors and
+# writes are never cached.
+# The server keeps the same response for the same minute (backend.response_cache).
+PUBLIC_CACHE_CONTROL = "public, max-age=60, stale-while-revalidate=600"
+
+
+@app.middleware("http")
+async def public_cache_headers(request: Request, call_next):
+    response = await call_next(request)
+    if (
+        response.status_code == 200
+        and response_cache.is_cacheable_request(request)
+        and "cache-control" not in response.headers
+    ):
+        response.headers["Cache-Control"] = PUBLIC_CACHE_CONTROL
+    return response
 
 
 def _problem_details(
@@ -107,7 +132,7 @@ async def http_exception_handler(request: Request, exc: HTTPException):
         detail=detail,
         instance=request.url.path,
     )
-    return JSONResponse(status_code=exc.status_code, content=payload)
+    return JSONResponse(status_code=exc.status_code, content=payload, headers=exc.headers)
 
 
 @app.exception_handler(RequestValidationError)

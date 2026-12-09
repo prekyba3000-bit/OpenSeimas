@@ -758,7 +758,12 @@ const DEFAULT_TIMEOUT_MS = 8000;
 const COLD_START_TIMEOUT_MS = 70000;
 const DEFAULT_RETRIES = 2;
 const DEFAULT_RETRY_DELAY_MS = 250;
-const RETRYABLE_HTTP_STATUSES = new Set([408, 429, 500, 502, 503, 504]);
+// 429 is not retried: the server asked us to slow down, and an immediate retry
+// is the opposite (evaluation PERF-08).
+const RETRYABLE_HTTP_STATUSES = new Set([408, 500, 502, 503, 504]);
+// A Retry-After longer than this is not waited out: the reader gets the error
+// screen and its retry button instead of a silent stall.
+const MAX_RETRY_AFTER_MS = 5000;
 
 // Session-global: has any request succeeded yet? Governs the cold-start budget.
 let apiWarm = false;
@@ -775,6 +780,20 @@ export function resetApiWarmth(): void {
 
 function sleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+/**
+ * Exponential backoff with jitter, so readers who failed together in a burst do
+ * not all retry in the same instant. A server Retry-After (seconds) sets the
+ * floor, up to MAX_RETRY_AFTER_MS.
+ */
+function retryDelay(baseMs: number, attempt: number, retryAfter: string | null = null): number {
+  let delay = baseMs * Math.pow(2, attempt) * (0.5 + Math.random());
+  const seconds = retryAfter === null ? NaN : Number(retryAfter);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    delay = Math.max(delay, Math.min(seconds * 1000, MAX_RETRY_AFTER_MS));
+  }
+  return delay;
 }
 
 function isAbortError(error: unknown): boolean {
@@ -834,7 +853,7 @@ export async function request<T>(endpoint: string, options: RequestOptions<T> = 
         }
         const apiError = new ApiError(response.status, detailMessage, problem);
         if (attempt < retries && RETRYABLE_HTTP_STATUSES.has(response.status)) {
-          await sleep(retryDelayMs * Math.pow(2, attempt));
+          await sleep(retryDelay(retryDelayMs, attempt, response.headers.get("retry-after")));
           continue;
         }
         throw apiError;
@@ -851,7 +870,7 @@ export async function request<T>(endpoint: string, options: RequestOptions<T> = 
       }
 
       if (attempt < retries) {
-        await sleep(retryDelayMs * Math.pow(2, attempt));
+        await sleep(retryDelay(retryDelayMs, attempt));
         clearTimeout(timeoutId);
         continue;
       }
