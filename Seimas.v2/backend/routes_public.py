@@ -405,15 +405,19 @@ def get_mp(mp_id: str):
             has_social = cur.fetchone()["has_social"]
             social_col = "p.social_links," if has_social else ""
 
+            # vote_count is votes cast, from the published summary: the same
+            # figure /api/mps and the profile serve (TST-04). It counted every
+            # mp_votes row, "did not take part" included, live from the base
+            # table: 5629 here against 1420 on the list for the same member.
+            # No COALESCE: a member not yet published has no count, not 0.
             cur.execute(f"""
                 SELECT p.id, p.display_name, p.current_party, p.photo_url, {social_col}
                        p.is_active, p.seimas_mp_id,
                        p.mandate_start_date, p.mandate_end_date,
-                       COUNT(DISTINCT mv.vote_id) as vote_count
+                       s.total_votes_cast AS vote_count
                 FROM politicians p
-                LEFT JOIN mp_votes mv ON p.id = mv.politician_id
+                LEFT JOIN mp_stats_summary s ON s.mp_id = p.id
                 WHERE p.id = %s::uuid
-                GROUP BY p.id
             """, (mp_id,))
             row = cur.fetchone()
 

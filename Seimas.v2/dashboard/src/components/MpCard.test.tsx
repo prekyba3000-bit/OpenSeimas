@@ -51,6 +51,13 @@ describe('MpCard', () => {
     expect(container.querySelector('[class*="cursor-pointer"]')).toBeNull();
   });
 
+  // TST-04: `vote_count ?? 0` printed a missing count as a measured 0.
+  it('shows unknown figures as a dash, never as 0', () => {
+    const { container } = render(<MpCard mp={{ id: 'x', name: 'Naujas narys', attendance: null }} />);
+    expect(container.textContent).toContain('—');
+    expect(container.textContent).not.toMatch(/(^|\D)0(\D|$)/);
+  });
+
   it('carries the member as its accessible name', () => {
     render(
       <MemoryRouter>

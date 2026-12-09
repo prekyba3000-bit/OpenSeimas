@@ -32,7 +32,8 @@ export function MpCard({ name, party, avatarUrl, to, onClick, mp }: MpCardProps)
   const displayName = name || mp?.display_name || mp?.name || 'Unknown';
   const displayParty = factionLabel(party || mp?.current_party || mp?.party);
   const photoUrl = portraitThumb(avatarUrl || mp?.photo_url);
-  const voteCount = mp?.vote_count ?? 0;
+  // Unknown renders as unknown (charter §1.1): no count is a dash, not 0.
+  const voteCount = mp?.vote_count ?? null;
   const attendance = mp?.attendance ?? null;
 
   const [isHovered, setIsHovered] = useState(false);
@@ -127,7 +128,7 @@ export function MpCard({ name, party, avatarUrl, to, onClick, mp }: MpCardProps)
         <div className="flex items-center gap-3 mt-1.5 text-xs" style={{ color: 'hsl(var(--muted-foreground))' }}>
           <span className="flex items-center gap-1">
             <Vote className="w-3 h-3" />
-            {voteCount}
+            {voteCount ?? '—'}
           </span>
           <span className="flex items-center gap-1">
             <TrendingUp className="w-3 h-3" />

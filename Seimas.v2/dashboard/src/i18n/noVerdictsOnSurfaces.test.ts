@@ -33,6 +33,17 @@ function sourceFiles(dirs: string[]): string[] {
 
 const METRIC_COMPLEMENT = /100(?:\.0)?\s*-\s*[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*/;
 
+// A member's attendance, loyalty or vote count defaulted to zero. `vote_count`
+// counts only on a member-shaped receiver: sessions also carry a vote_count,
+// and a session's count of votes is a different fact.
+const MEMBER_FIGURE_ZERO = new RegExp(
+  [
+    String.raw`\b(?:attendance|attendance_percentage|party_loyalty|total_votes_cast|vote_count)\s*:\s*0(?![.\d])`,
+    String.raw`\b(?:attendance|attendance_percentage|party_loyalty|total_votes_cast)\s*(?:\?\?|\|\|)\s*0(?![.\d])`,
+    String.raw`\b(?:mp|m|member|row|p)\??\.vote_count\s*(?:\?\?|\|\|)\s*0(?![.\d])`,
+  ].join("|"),
+);
+
 const code = (f: string) =>
   readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
@@ -61,6 +72,25 @@ describe("no verdict reaches a surface", () => {
   ])("renders no %s", (_label, pattern) => {
     const offenders = files.filter((f) => pattern.test(code(f)));
     expect(offenders.map((f) => f.replace(SRC, "src"))).toEqual([]);
+  });
+
+  // Evaluation TST-04: the members-list search once mapped every hit to
+  // `attendance: 0, vote_count: 0`, and `?? 0` turned a missing figure into a
+  // measured zero in several places. The shape, not one spelling: a member
+  // figure defaulted to zero by a literal, `??` or `||`.
+  it("defaults no member figure to zero", () => {
+    const offenders = files.filter((f) => MEMBER_FIGURE_ZERO.test(code(f)));
+    expect(offenders.map((f) => f.replace(SRC, "src"))).toEqual([]);
+  });
+
+  it("recognises a zeroed member figure in each of its shapes", () => {
+    for (const bad of [
+      "attendance: 0,", "vote_count: 0 }", "attendance_percentage ?? 0",
+      "mp?.vote_count ?? 0", "row.metrics.party_loyalty || 0", "m.total_votes_cast ?? 0",
+    ]) expect(MEMBER_FIGURE_ZERO.test(bad), bad).toBe(true);
+    for (const ok of [
+      "attendance ?? null", "session.vote_count ?? 0", "attendance: 0.5", "vote_count: 10",
+    ]) expect(MEMBER_FIGURE_ZERO.test(ok), ok).toBe(false);
   });
 
   it("recognises a complement of any metric, not only attendance", () => {

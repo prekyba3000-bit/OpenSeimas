@@ -1,3 +1,24 @@
+# RESUME — 2026-12-10 (TST-04)
+
+`tests/test_served_values_agree.py` reads seeded members back through all five
+routes (list, leaderboard, search, profile, detail) after a real publish. It
+found two things. (1) `/api/mps/{id}` counted every mp_votes row as
+`vote_count`: 146/150 members on production disagreed with the list; it now
+reads the published summary, and corrections entry 062 records it. (2) The
+attendance v2 switch existed only as a production data row, so every database
+built from migrations, tests included, computed v1; migration 061 adds both
+published rows verbatim. Dashboard: no member figure defaults to 0 (guard +
+MpCard dash). Backend **666**, dashboard **543**. Detail:
+`2026-12-09-eval-tst04.md`.
+
+### Next concrete step
+Verify on production: `/api/mps/{id}` vote_count equals the list; 061/062
+applied by the next sync attempt (through the runner); corrections page shows
+the entry. Then TST-01/02. Follow-up: `/api/mps` `COALESCE(total_votes_cast, 0)`
+(coupled wire change). lrs.lt challenge still blocks ingest.
+
+---
+
 # RESUME — 2026-12-09 (TST-13)
 
 The dashboard suite now runs on a fresh clone: VITE_API_URL for tests lives in

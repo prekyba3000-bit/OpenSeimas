@@ -47,7 +47,7 @@ const FactionsView = () => {
         const meta = getPartyMeta(name);
         // null, not 0, when no member of the faction has a publishable figure.
         const avgAttendance = averageAttendance(members);
-        const totalVotes = members.reduce((s, m) => s + (m.vote_count ?? 0), 0);
+        const totalVotes = members.reduce((s, m) => s + m.vote_count, 0);
         return { name, meta, members, avgAttendance, totalVotes };
       })
       .sort((a, b) => b.members.length - a.members.length);
