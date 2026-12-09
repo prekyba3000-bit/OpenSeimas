@@ -16,8 +16,12 @@ profile while the leaderboard's real maximum kept it there.
 from __future__ import annotations
 
 import datetime as dt
+import os
 import re
-from unittest import mock
+
+import psycopg2
+import psycopg2.extras
+import pytest
 
 from backend import hero_engine as he
 
@@ -48,33 +52,59 @@ SHARED = (
 )
 
 
-class _MatviewCursor:
-    """A cursor that has the leaderboard view and nothing else."""
-
-    def __init__(self, rows):
-        self._rows = rows
-        self._pending = None
-
-    def execute(self, sql, params=None):
-        if "to_regclass" in sql:
-            self._pending = [{"t": "mp_leaderboard_metrics"}]
-        elif "mp_leaderboard_metrics" in sql:
-            self._pending = list(self._rows)
-        else:
-            # amendment_profiles existence probe and anything else: absent.
-            self._pending = [{"exists": False, "t": None}]
-
-    def fetchone(self):
-        return self._pending[0] if self._pending else None
-
-    def fetchall(self):
-        return list(self._pending or [])
+DSN = os.environ.get("DB_DSN")
 
 
+def _real_maxima(rows):
+    """`_fetch_metric_maxima` against real Postgres, over these rows.
+
+    A temporary table named like the view shadows it for this session only
+    (`pg_temp` comes first in the search path), so the engine's own SQL runs
+    with real NULL and aggregate semantics. A fake cursor cannot check the
+    query; it hands back whatever rows it was given.
+    """
+    conn = psycopg2.connect(DSN)
+    try:
+        cur = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+        cur.execute(
+            """CREATE TEMP TABLE mp_leaderboard_metrics (
+                   mp_id TEXT, is_active BOOLEAN,
+                   bills_authored_count INTEGER, committee_leadership_roles INTEGER,
+                   speeches_given INTEGER, amendment_votes INTEGER,
+                   amendments_proposed_count INTEGER, total_votes_cast INTEGER,
+                   first_vote_date DATE)"""
+        )
+        cols = ("mp_id", "is_active", "bills_authored_count", "committee_leadership_roles",
+                "speeches_given", "amendment_votes", "amendments_proposed_count",
+                "total_votes_cast", "first_vote_date")
+        for r in rows:
+            cur.execute(
+                f"INSERT INTO mp_leaderboard_metrics ({', '.join(cols)}) "
+                f"VALUES ({', '.join(['%s'] * len(cols))})",
+                [r[c] for c in cols],
+            )
+        executed = []
+        real_execute = cur.execute
+        cur.execute = lambda sql, *a: (executed.append(sql), real_execute(sql, *a))[1]
+        return he._fetch_metric_maxima(cur), executed
+    finally:
+        conn.rollback()
+        conn.close()
+
+
+FORMER = {
+    "mp_id": "c", "is_active": False,
+    "bills_authored_count": 99, "committee_leadership_roles": 9,
+    "speeches_given": 999, "amendment_votes": 99,
+    "amendments_proposed_count": 99, "total_votes_cast": 99999,
+    "first_vote_date": TODAY - dt.timedelta(days=365 * 40),
+}
+
+
+@pytest.mark.skipif(not DSN, reason="DB_DSN not set")
 def test_the_profile_divides_by_the_same_maxima_as_the_list():
     """The one assertion that would have caught the production disagreement."""
-    with mock.patch.object(he, "_table_exists", lambda cur, name: False):
-        profile_maxima = he._fetch_metric_maxima(_MatviewCursor(ROWS))
+    profile_maxima, _ = _real_maxima(ROWS)
     list_maxima = he._maxima_from_rows(ROWS)
     for key in SHARED:
         assert profile_maxima[key] == list_maxima[key], key
@@ -94,10 +124,10 @@ def test_a_member_with_no_recorded_vote_does_not_set_the_maximum():
     assert he._maxima_from_rows([ROWS[1]])["max_years_in_parliament"] == 0.0
 
 
+@pytest.mark.skipif(not DSN, reason="DB_DSN not set")
 def test_experience_scores_identically_on_both_paths_for_one_member():
     """Agreement asserted through the scorer, not only the inputs."""
-    with mock.patch.object(he, "_table_exists", lambda cur, name: False):
-        profile_maxima = he._fetch_metric_maxima(_MatviewCursor(ROWS))
+    profile_maxima, _ = _real_maxima(ROWS)
     list_maxima = he._maxima_from_rows(ROWS)
     row = ROWS[0]
     args = lambda m: (
@@ -173,3 +203,34 @@ def test_the_engine_predicate_matches_the_materialized_view_definition():
     assert "LIKE 'susilaik%'" in view
     assert "~ '^susilaik'" in he._CHOICE_RECORDED
     assert "%" not in he._CHOICE_RECORDED
+
+
+@pytest.mark.skipif(not DSN, reason="DB_DSN not set")
+def test_the_profile_maxima_from_postgres_equal_the_list_reduction():
+    """The agreement, with the profile's query actually run. The former member
+    holds every maximum and must not count: the list reduces over active rows."""
+    profile_maxima, _ = _real_maxima(ROWS + [FORMER])
+    list_maxima = he._maxima_from_rows(ROWS)
+    for key in SHARED:
+        assert profile_maxima[key] == pytest.approx(list_maxima[key]), key
+
+
+@pytest.mark.skipif(not DSN, reason="DB_DSN not set")
+def test_the_profile_maxima_of_an_empty_cohort_are_zero():
+    profile_maxima, _ = _real_maxima([])
+    for key in SHARED:
+        assert profile_maxima[key] == 0.0, key
+
+
+@pytest.mark.skipif(not DSN, reason="DB_DSN not set")
+def test_each_profile_reads_the_cohort_maxima_not_every_member_row():
+    """Every profile request pulled every column of every active member's row
+    (`SELECT * ... WHERE is_active`) to keep seven maxima. The maxima are the
+    agreement; the rows are not needed for it. One aggregate row comes back,
+    and it goes through the same `_maxima_from_rows` the list uses."""
+    _, executed = _real_maxima(ROWS)
+    reads = [s for s in executed if "mp_leaderboard_metrics" in s and "to_regclass" not in s]
+    assert reads, "the profile stopped reading the view"
+    for sql in reads:
+        assert not re.search(r"SELECT\s+\*", sql), f"a full-row read per profile: {sql.strip()}"
+        assert re.search(r"\bMAX\s*\(", sql), f"not an aggregate: {sql.strip()}"

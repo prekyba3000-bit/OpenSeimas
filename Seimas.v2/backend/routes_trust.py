@@ -277,6 +277,7 @@ def get_summary_history(entity_type: str, entity_id: str):
 @router.get("/api/trust/replies/{mp_id}")
 def get_mp_replies(mp_id: str):
     """Verified MP replies only — unverified submissions are never public."""
+    mp_id = core.require_uuid(mp_id)
     with get_db_conn() as conn:
         if not conn:
             raise HTTPException(status_code=500, detail="Database connection failed")

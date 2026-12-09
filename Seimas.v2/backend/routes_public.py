@@ -387,6 +387,7 @@ def compare_mps(ids: str):
 @router.get("/api/mps/{mp_id}")
 def get_mp(mp_id: str):
     """Get details for a single MP."""
+    mp_id = core.require_uuid(mp_id)
     with get_db_conn() as conn:
         if not conn:
             raise HTTPException(status_code=500, detail="Database connection failed")
@@ -468,6 +469,7 @@ VOTE_TOPICS = (
 @router.get("/api/mps/{mp_id}/votes")
 def get_mp_votes(mp_id: str, limit: int = 20, topic: Optional[str] = None):
     """Get recent votes for an MP, optionally only those on one subject."""
+    mp_id = core.require_uuid(mp_id)
     limit = _page_size(limit)
     if topic is not None and topic not in VOTE_TOPICS:
         raise HTTPException(
@@ -545,6 +547,7 @@ def get_mp_vote_topics(mp_id: str):
     keyword matching over vote titles and it misses things: a housing vote
     whose title never says so is simply untagged.
     """
+    mp_id = core.require_uuid(mp_id)
     with get_db_conn() as conn:
         if not conn:
             raise HTTPException(status_code=500, detail="Database connection failed")
@@ -603,6 +606,7 @@ def get_mp_activity(mp_id: str, travel_limit: int = 100, press_limit: int = 100)
     `title_truncated` travels with the row so no surface presents half a
     sentence as a whole one.
     """
+    mp_id = core.require_uuid(mp_id)
     with get_db_conn() as conn:
         if not conn:
             raise HTTPException(status_code=500, detail="Database connection failed")
@@ -711,6 +715,7 @@ def get_mp_diary(mp_id: str, limit: int = 50, offset: int = 0):
     `location` is null on 89% of events because the feed leaves it blank. That
     is unknown, not "no location", and the client renders it as such.
     """
+    mp_id = core.require_uuid(mp_id)
     limit = max(1, min(limit, 200))
     offset = max(0, offset)
     with get_db_conn() as conn:
@@ -781,6 +786,7 @@ def get_mp_faction_alignment(mp_id: str, limit: int = 25, offset: int = 0,
     Votes where fewer than ten of the member's faction voted are excluded
     entirely rather than scored, because there is no majority to compare against.
     """
+    mp_id = core.require_uuid(mp_id)
     limit = max(1, min(limit, 100))
     offset = max(0, offset)
     only = only if only in ("all", "diverged", "agreed") else "all"
@@ -864,6 +870,7 @@ def get_attendance_trajectory(mp_id: str):
     sworn in are not their gaps, and a mid-term replacement measured against
     the whole term would read as chronically absent.
     """
+    mp_id = core.require_uuid(mp_id)
     with get_db_conn() as conn:
         if not conn:
             raise HTTPException(status_code=500, detail="Database connection failed")
@@ -1029,6 +1036,7 @@ def get_votes(
 @router.get("/api/votes/{vote_id}")
 def get_vote(vote_id: str):
     """Get details for a single vote."""
+    vote_id = core.require_int(vote_id, "Vote not found")
     with get_db_conn() as conn:
         if not conn:
             raise HTTPException(status_code=500, detail="Database connection failed")
@@ -1090,6 +1098,7 @@ def get_vote(vote_id: str):
 @router.get("/api/mps/{mp_id}/assets")
 def get_mp_assets(mp_id: str):
     """Annual declared assets for an MP from VMI/VRK data."""
+    mp_id = core.require_uuid(mp_id)
     with get_db_conn() as conn:
         if not conn:
             raise HTTPException(status_code=500, detail="Database connection failed")
@@ -1119,6 +1128,7 @@ def get_mp_assets(mp_id: str):
 @router.get("/api/mps/{mp_id}/speeches")
 def get_mp_speeches(mp_id: str, limit: int = 30):
     """Plenary floor speeches for an MP."""
+    mp_id = core.require_uuid(mp_id)
     with get_db_conn() as conn:
         if not conn:
             raise HTTPException(status_code=500, detail="Database connection failed")
@@ -1152,6 +1162,7 @@ def get_mp_speeches(mp_id: str, limit: int = 30):
 @router.get("/api/mps/{mp_id}/supplier-links")
 def get_mp_supplier_links(mp_id: str):
     """Direct commercial supplier links connecting MP declared roles (VTEK) to awarded public procurement tenders (CVP IS)."""
+    mp_id = core.require_uuid(mp_id)
     with get_db_conn() as conn:
         if not conn:
             raise HTTPException(status_code=500, detail="Database connection failed")

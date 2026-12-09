@@ -1,3 +1,21 @@
+# RESUME — 2026-12-09 (PERF-07 side findings)
+
+Merged into `fix/eval-stage1` from `fix/hero-engine-side-findings` (`c64f91c`),
+**not deployed**. Malformed ids on 13 routes now return 404 with problem-details
+instead of 500. The profile's forensic read no longer coalesces sigma or the
+chrono z-score to 0 (latent: both tables are empty, every member reads
+`unavailable`). The unserved RPG layer (xp, level, „True Neutral", artifacts) is
+deleted. Each profile reads one row of cohort maxima instead of every member's
+row; the values are identical. Backend **659 passed** on the merged tree;
+dashboard untouched. Backend-only deploy, no wire coupling.
+Detail: `2026-12-09-perf07-side-findings.md`.
+
+### Next concrete step
+Deploy the backend; then `curl /api/mps/not-a-uuid` should return 404 and
+sampled profiles should be identical before and after.
+
+---
+
 # RESUME — 2026-12-09 (PERF-07 / PERF-08)
 
 Burst readers queue for a connection instead of getting 500s. Successful public

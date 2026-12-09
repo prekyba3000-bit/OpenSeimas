@@ -149,6 +149,7 @@ def search_heroes(
 @router.get("/api/v2/heroes/{mp_id}", response_model=HeroProfileResponse)
 def get_hero_profile(mp_id: str):
     """Get the gamified hero profile for a single MP."""
+    mp_id = core.require_uuid(mp_id)
     with get_db_conn() as conn:
         if not conn:
             raise HTTPException(status_code=500, detail="Database connection failed")
