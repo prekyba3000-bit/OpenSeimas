@@ -5,11 +5,13 @@ GETs are cached for 60 s per process (shared by concurrent readers) and carry
 Cache-Control. The client has one retry layer, honours Retry-After and doesn't
 retry 429. Locally, 50 readers on one member: 531 server errors, ×2.18 requests,
 p50 7.6 s → 0 errors, ×1.00, p50 3.2 s. Backend **584**, dashboard **539**.
-**Not yet deployed.** Detail: `2026-12-09-eval-perf07.md`.
+**On production** (`01a35ea`): 29/29 sampled profiles identical before and
+after, Cache-Control live, per-origin CORS intact, rendered audit passed.
+Detail: `2026-12-09-eval-perf07.md`.
 
 ### Next concrete step
-Deploy (no wire change, either order), then run `scripts/burst_probe.py`
-against local only, never production. Then OPS-01 and TST-01/02/04/13.
+OPS-01 (deploy from commits), then TST-13, TST-04, TST-01/02.
+`scripts/burst_probe.py` is local-only, never production.
 Follow-ups: introspection cache in hero_engine; invalid-UUID 500; see side findings.
 
 ---
