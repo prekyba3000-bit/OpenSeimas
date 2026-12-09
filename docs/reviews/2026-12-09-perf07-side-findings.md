@@ -2,7 +2,9 @@
 
 2026-12-09. These are the four "Side findings (not changed)" in
 `2026-12-09-eval-perf07.md`. The branch is `fix/hero-engine-side-findings`, cut
-from `main` (`34dd375`), so it does not depend on PERF-07. **Not deployed.**
+from `main` (`34dd375`), so it does not depend on PERF-07. Merged into
+`fix/eval-stage1` as `1b86bfa`; **on production** since 2026-12-09 ~13:17 (see
+Release).
 
 ## Recon (§1.8)
 
@@ -189,6 +191,25 @@ user-owned cluster in the session scratchpad on port 54329.
 Dashboard: no changes. `tsc --noEmit` clean, **534 passed**, `vite build`
 green. The worktree needed `npm ci`, and `VITE_API_URL` set by hand, because
 the main checkout's `.env.*` files are untracked.
+
+## Release
+
+`1b86bfa` reached `main` as part of the `fix/eval-stage1` push that shipped
+OPS-01 (`bb7b99f`, 13:16 local). That push ran the pre-push hook. My own push
+of `1b86bfa` alone had collided with it on the hook's scratch database and was
+not retried, because `main` already contained the commit. Render auto-deployed.
+
+- **Before and after**, the leaderboard plus every fifth of 141 members, read
+  through the public API before the push and after the deploy: leaderboard
+  identical, **29/29** profiles identical. The maxima change and the forensic
+  null change move no served figure, as predicted.
+- **Malformed ids:** all 13 routes answer 404 with problem-details. They
+  answered 500 before; `/api/mps/not-a-uuid` was 500 in the before-snapshot. A
+  valid profile still answers 200.
+- **Rendered (§1.7):** `open-seimas-dashboard.vercel.app/#/dashboard/mps/not-a-uuid`
+  shows „Seimo narys nerastas arba pašalintas iš duomenų bazės." with the
+  „Atgal į sąrašą" button, after one request and no retries. Before, it was a
+  retried 500 and an error toast. Checked on one host, at desktop width only.
 
 ## LT-COPY
 

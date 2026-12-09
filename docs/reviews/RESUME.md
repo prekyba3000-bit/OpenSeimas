@@ -1,3 +1,19 @@
+# RESUME — 2026-12-09 (PERF-07 side findings released)
+
+The side findings (`1b86bfa`, merge of `c64f91c`) are **on production**: they
+went out with the OPS-01 push to `main` (`bb7b99f`). The OPS-01 entry below
+still says they await deploy; that is no longer true. All 13 id routes answer a
+malformed id with 404 (before: 500). Before and after: leaderboard identical,
+29/29 sampled profiles identical. A malformed profile URL renders „Seimo narys
+nerastas" without retries. Detail: `2026-12-09-perf07-side-findings.md`
+(Release).
+
+### Next concrete step
+Follow-ups listed in that doc: the matview's sigma COALESCE at its next
+redefinition; retiring `int_score` / `sta_score` / `score_consistency`.
+
+---
+
 # RESUME — 2026-12-09 (OPS-01)
 
 The daily sync and the publish now re-execute from a separate checkout at
