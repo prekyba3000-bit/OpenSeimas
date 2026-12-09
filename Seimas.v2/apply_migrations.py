@@ -54,7 +54,9 @@ def is_local_dsn(dsn: str) -> bool:
 
 
 def _git(repo: str, *args: str) -> subprocess.CompletedProcess:
-    return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True)
+    # Without inherited GIT_DIR / GIT_WORK_TREE, which would override -C.
+    env = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    return subprocess.run(["git", "-C", repo, *args], capture_output=True, text=True, env=env)
 
 
 def unreleased(paths: list[str], repo: str = REPO_ROOT) -> list[str]:

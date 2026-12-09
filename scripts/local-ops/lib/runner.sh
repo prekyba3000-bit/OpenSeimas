@@ -76,8 +76,12 @@ runner_venv() {
 # it: the 30-minute publish cannot check out a new revision mid-sync. With a
 # wait of 0 a busy runner means "skip this slot" (exit 0, no success stamp).
 runner_exec() {
-  local job="$1" wait="$2" self
+  local job="$1" wait="$2" self v
   shift 2
+  # Every git call here names its repository with -C. An inherited GIT_DIR or
+  # GIT_WORK_TREE (set by git for hooks, notably in a worktree) would override
+  # that and point fetch/checkout at whichever repository launched us.
+  for v in $(compgen -e | grep '^GIT_'); do unset "$v"; done
   if [ "${OPS_IN_RUNNER:-0}" = "1" ]; then
     echo "[$(date -Is)] runner: $job at $(git -C "$OPS_RUNNER_DIR" rev-parse --short HEAD) (origin/$OPS_RUNNER_REF)"
     return 0

@@ -30,8 +30,17 @@ cd "$OPS_RUNNER_DIR/Seimas.v2" && [ -x .venv/bin/python ] && echo VENV_OK
 """
 
 
+def clean_env(**extra):
+    """The environment without GIT_*. A pre-push hook, above all one run from
+    a worktree, exports GIT_DIR, which overrides -C: these throwaway git calls
+    then ran against the real repository and set core.bare=true in it."""
+    env = {k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "OPS_"))}
+    env.update(extra)
+    return env
+
+
 def git(cwd, *args):
-    return subprocess.run(["git", "-C", str(cwd), *args], check=True,
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, env=clean_env(),
                           capture_output=True, text=True).stdout.strip()
 
 
@@ -47,7 +56,7 @@ def ops(tmp_path):
     developer clone, and the environment a job runs with."""
     origin = tmp_path / "origin.git"
     seed = tmp_path / "seed"
-    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
     (seed / "scripts/local-ops/lib").mkdir(parents=True)
     for lib in ("runner.sh", "due.sh", "notify.sh"):
         shutil.copy(OPS / "lib" / lib, seed / "scripts/local-ops/lib" / lib)
@@ -65,7 +74,7 @@ def ops(tmp_path):
     git(seed, "remote", "add", "origin", str(origin))
     git(seed, "push", "-q", "origin", "main")
     dev = tmp_path / "dev"
-    subprocess.run(["git", "clone", "-q", str(origin), str(dev)], check=True)
+    git(tmp_path, "clone", "-q", str(origin), str(dev))
 
     # A virtualenv already built for these requirements, so the test needs no
     # network: runner_venv sees a matching stamp and only links it in.
@@ -76,7 +85,7 @@ def ops(tmp_path):
                     for r in ("requirements.txt", "requirements-pipeline.txt"))
     (venv / ".requirements.sha256").write_text(hashlib.sha256(reqs).hexdigest() + "\n")
 
-    env = {k: v for k, v in os.environ.items() if not k.startswith("OPS_")}
+    env = clean_env()
     env.update(OPS_RUNNER_DIR=str(tmp_path / "runner"), OPS_RUNNER_VENV=str(venv),
                OPS_RUNNER_REMOTE=str(origin), OPS_STATE_DIR=str(tmp_path / "state"),
                OPS_LOG_DIR=str(tmp_path / "logs"), OPS_NOTIFY="off")
@@ -184,8 +193,8 @@ def test_is_local_dsn(migrations, dsn, local):
 
 def test_unreleased_names_every_file_not_pushed(migrations, tmp_path):
     origin, repo = tmp_path / "o.git", tmp_path / "r"
-    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(origin)], check=True)
-    subprocess.run(["git", "init", "-q", "-b", "main", str(repo)], check=True)
+    git(tmp_path, "init", "-q", "--bare", "-b", "main", str(origin))
+    git(tmp_path, "init", "-q", "-b", "main", str(repo))
     git(repo, "remote", "add", "origin", str(origin))
     commit = ["-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "m"]
     m = repo / "migrations"
@@ -215,3 +224,32 @@ def test_remote_migration_from_unreleased_files_never_connects(migrations, monke
         migrations.main()
     assert e.value.code == 3
     assert "999_wip.sql (not committed)" in capsys.readouterr().err
+
+
+# --- an inherited GIT_DIR must not redirect any of this ----------------------
+
+@pytest.fixture
+def decoy(tmp_path_factory, monkeypatch):
+    """A repository that GIT_DIR / GIT_WORK_TREE point at, as git does for a
+    hook run from a worktree. Nothing under test may touch it."""
+    d = tmp_path_factory.mktemp("decoy")
+    git(d, "init", "-q", "-b", "main")
+    before = (d / ".git/config").read_text()
+    monkeypatch.setenv("GIT_DIR", str(d / ".git"))
+    monkeypatch.setenv("GIT_WORK_TREE", str(d))
+    yield d
+    assert (d / ".git/config").read_text() == before, "decoy repo config changed"
+    assert not (d / ".git/refs/heads/main").exists(), "decoy repo got a commit"
+
+
+def test_runner_ignores_an_inherited_git_dir(decoy, ops):
+    r = ops["run"](GIT_DIR=str(decoy / ".git"), GIT_WORK_TREE=str(decoy))
+    assert r.returncode == 0, r.stdout + r.stderr
+    assert "VERSION=v1" in r.stdout and f"HEAD={ops['head']}" in r.stdout
+
+
+def test_unreleased_ignores_an_inherited_git_dir(decoy, migrations):
+    # REPO_ROOT is this checkout, committed and pushed in CI and locally alike
+    # only for files at HEAD; what matters is that the decoy is not consulted.
+    res = migrations._git(migrations.REPO_ROOT, "rev-parse", "--show-toplevel")
+    assert res.stdout.strip() == str(REPO)
