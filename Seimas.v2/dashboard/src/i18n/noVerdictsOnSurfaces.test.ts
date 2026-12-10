@@ -31,7 +31,9 @@ function sourceFiles(dirs: string[]): string[] {
   return out;
 }
 
-const METRIC_COMPLEMENT = /100(?:\.0)?\s*-\s*[A-Za-z_$][\w$]*(?:\.[A-Za-z_$][\w$]*)*/;
+// Evaluation TST-01: `100 - (mp.attendance ?? 0)` slipped past the first
+// version, which wanted an identifier straight after the minus.
+const METRIC_COMPLEMENT = /\b100(?:\.0)?\s*-\s*\(*\s*[A-Za-z_$][\w$]*(?:\??\.[A-Za-z_$][\w$]*)*/;
 
 // A member's attendance, loyalty or vote count defaulted to zero. `vote_count`
 // counts only on a member-shaped receiver: sessions also carry a vote_count,
@@ -48,7 +50,10 @@ const code = (f: string) =>
   readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").replace(/^\s*\/\/.*$/gm, "");
 
 describe("no verdict reaches a surface", () => {
-  const files = sourceFiles(["views", "components", "utils", "services"]);
+  // Every directory that ships code to a page, not only the four where the
+  // earlier incidents happened (evaluation TST-01: a guard scoped to the
+  // incident's file misses the same thing one folder over).
+  const files = sourceFiles(["views", "components", "utils", "services", "hooks", "lib", "data", "native", "a11y", "i18n"]);
 
   it("finds the surfaces to check", () => {
     expect(files.length).toBeGreaterThan(30);
@@ -97,13 +102,18 @@ describe("no verdict reaches a surface", () => {
     expect(METRIC_COMPLEMENT.test("100 - attendance")).toBe(true);
     expect(METRIC_COMPLEMENT.test("100.0 - party_loyalty_pct")).toBe(true);
     expect(METRIC_COMPLEMENT.test("100 - row.metrics.visibility")).toBe(true);
+    expect(METRIC_COMPLEMENT.test("100 - (mp.attendance ?? 0)")).toBe(true);
+    expect(METRIC_COMPLEMENT.test("100 - profile?.metrics.attendance_percentage")).toBe(true);
     expect(METRIC_COMPLEMENT.test("100 - 2")).toBe(false);
+    expect(METRIC_COMPLEMENT.test("1100 - width")).toBe(false);
   });
 
   it("no page component imports an aggregation function", () => {
     // §3.6 as an import-graph guard rather than a naming convention: a view
     // that cannot reach the aggregation cannot accidentally surface it.
-    const views = sourceFiles(["views"]);
+    // Views and the components they render: the profile once reached
+    // forensicBreakdownToFlags through components/MpProfileCard (TST-01).
+    const views = sourceFiles(["views", "components"]);
     const banned = /from ["'][^"']*forensicBreakdownToFlags["']|aggregate|compositeScore/;
     const offenders = views.filter((f) => banned.test(code(f)));
     expect(offenders.map((f) => f.replace(SRC, "src"))).toEqual([]);

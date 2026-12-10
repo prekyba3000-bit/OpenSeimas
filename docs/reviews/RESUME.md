@@ -1,3 +1,24 @@
+# RESUME — 2026-12-10 (TST-01/02)
+
+Tests only; nothing in production changes. `tests/test_attendance_sql.py`
+runs the attendance SQL against members whose figures were worked out by
+hand: the view, the list, the profile, the trajectory, the status filter and
+the methodology date gate. `tests/test_zero_default_guard.py` finds every
+`COALESCE(x, 0)` and every `100 - col`, in backend queries and in the views
+as Postgres holds them; each existing use carries a reason in an allowlist.
+The dashboard complement guard now catches the parenthesised form and scans
+every shipping directory. Mutants: backend 4/15 killed before, 15/15 after;
+dashboard 2/4 before, 4/4 after. Backend **696**, dashboard **543**. Detail:
+`2026-12-10-eval-tst01-02.md`.
+
+### Next concrete step
+Follow-ups in that doc: TST-01-F1 (event counts read 0 when a source was
+never ingested: check which dimensions show it), the leaderboard view's dead
+zero defaults at its next redefinition, `/api/mps` vote_count nullable
+(coupled wire change). lrs.lt challenge still blocks ingest.
+
+---
+
 # RESUME — 2026-12-10 (TST-04)
 
 `tests/test_served_values_agree.py` reads seeded members back through all five
